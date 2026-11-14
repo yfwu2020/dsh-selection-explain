@@ -1,19 +1,50 @@
 import { el, listen } from './dom.js'
 import { normalizeSpace } from './context.js'
+import { mathFromSource, splitInlineMath } from './math.js'
 
 // ────────────────────── Markdown 轻渲染（全 DOM，无 innerHTML） ──────────────────────
 
-/** 行内解析：**加粗** 与 `代码`。 */
+/**
+ * 普通文本片段：先按 `$...$` 切公式，再落成文本/公式节点。
+ *
+ * 公式和转义都走这里，而不是塞进 appendInline 的那条大正则：
+ * 正则里再加一个 `\$[^$]+\$` 会让"$5 和 $10"这类价格被吃掉，
+ * 边界判断（开符后不能是空白、闭符后不能紧跟数字）用循环写才说得清。
+ */
+export function appendMathText(parent, text) {
+  var parts = splitInlineMath(text)
+  for (var i = 0; i < parts.length; i += 1) {
+    var part = parts[i]
+    if (!part.math) {
+      parent.appendChild(document.createTextNode(part.text))
+      continue
+    }
+    var node = null
+    var fence = part.display ? '$$' : '$'
+    try {
+      node = mathFromSource(part.text, { display: part.display === true })
+    } catch (error) {
+      node = null
+    }
+    // 渲染不出来就原样吐回（宁可看见 $...$ 源码，也不要一块空白）
+    if (node) parent.appendChild(node)
+    else parent.appendChild(document.createTextNode(fence + part.text + fence))
+  }
+}
+
+/** 行内解析：**加粗**、`代码`、链接，外加 `$公式$`。 */
 export function appendInline(parent, text) {
   // 加粗 / 行内代码 / markdown 链接 / 裸链接
   var re = /(\*\*[^*\n]+\*\*|`[^`\n]+`|\[[^\]\n]+\]\(https?:\/\/[^)\s]+\)|https?:\/\/[^\s<>"'）】]+)/g
   var last = 0
   var match
   while ((match = re.exec(text)) !== null) {
-    if (match.index > last) parent.appendChild(document.createTextNode(text.slice(last, match.index)))
+    if (match.index > last) appendMathText(parent, text.slice(last, match.index))
     var token = match[0]
     if (token.indexOf('**') === 0) {
-      parent.appendChild(el('strong', 'dsh-sel-strong', token.slice(2, -2)))
+      var strong = el('strong', 'dsh-sel-strong')
+      appendMathText(strong, token.slice(2, -2))
+      parent.appendChild(strong)
     } else if (token.charAt(0) === '`') {
       parent.appendChild(el('code', 'dsh-sel-code', token.slice(1, -1)))
     } else if (token.charAt(0) === '[') {
@@ -34,7 +65,84 @@ export function appendInline(parent, text) {
     }
     last = match.index + token.length
   }
-  if (last < text.length) parent.appendChild(document.createTextNode(text.slice(last)))
+  if (last < text.length) appendMathText(parent, text.slice(last))
+}
+
+// ────────────────────── 块级公式 ──────────────────────
+
+/** `$$ ... $$`、`\[ ... \]`、整段 `\begin{...}...\end{...}` 的起始行？ */
+export function mathBlockStart(trimmed) {
+  // `$$` 后面紧跟数字当钱数看（"$$100" 不是公式）——宁可漏一个公式，也别把报价吞成公式
+  if (trimmed === '$$' || (trimmed.slice(0, 2) === '$$' && !/[0-9]/.test(trimmed.charAt(2)))) return { kind: 'dollar', open: 2 }
+  if (trimmed === '\\[' || trimmed.slice(0, 2) === '\\[') return { kind: 'bracket', open: 2 }
+  if (/^\\begin\{/.test(trimmed)) return { kind: 'env', open: 0 }
+  return null
+}
+
+/**
+ * 收集一整块公式，返回 { source, end }（end = 最后消费到的行号）。
+ * 收尾条件按种类走：$$ 找 $$、\[ 找 \]、\begin{env} 找配对的 \end{env}。
+ */
+export function readMathBlock(lines, start, trimmed) {
+  var info = mathBlockStart(trimmed)
+  if (!info) return null
+  if (info.kind === 'dollar') {
+    // 单行 $$x$$ —— 最常见
+    if (trimmed.length > 4 && trimmed.slice(-2) === '$$') {
+      return { source: trimmed.slice(2, -2), end: start }
+    }
+    // 单行 $$x$$ 后面还跟着文字（"$$x$$ 其中…"）：**不**当作块——块会吞掉行尾那半句，
+    // 交给行内切分（splitInlineMath 认得 $$...$$，后面的文字原样留在段落里）
+    var inner = trimmed.slice(2)
+    if (inner.indexOf('$$') > 0) return null
+    var body = inner ? [inner] : []
+    var i = start + 1
+    while (i < lines.length) {
+      var line = lines[i]
+      var closeAt = line.indexOf('$$')
+      if (closeAt >= 0) {
+        if (closeAt > 0) body.push(line.slice(0, closeAt))
+        return { source: body.join('\n'), end: i }
+      }
+      body.push(line)
+      i += 1
+    }
+    // 没找到收尾：不吞行（流式进行到一半时也不能把整段回答吃掉），交给行内逻辑
+    return null
+  }
+  if (info.kind === 'bracket') {
+    var rest = trimmed.slice(2)
+    var closeBracket = rest.indexOf('\\]')
+    if (closeBracket >= 0) return { source: rest.slice(0, closeBracket), end: start }
+    var body2 = rest ? [rest] : []
+    var j = start + 1
+    while (j < lines.length) {
+      var line2 = lines[j]
+      var at = line2.indexOf('\\]')
+      if (at >= 0) {
+        if (at > 0) body2.push(line2.slice(0, at))
+        return { source: body2.join('\n'), end: j }
+      }
+      body2.push(line2)
+      j += 1
+    }
+    return null
+  }
+  // 环境：从 \begin{env} 收到配对的 \end{env}
+  var envMatch = /^\\begin\{([^}]*)\}/.exec(trimmed)
+  if (!envMatch) return null
+  var env = envMatch[1]
+  var tail = trimmed.slice(envMatch[0].length)
+  if (tail.indexOf('\\end{' + env + '}') >= 0) return { source: trimmed, end: start }
+  var body3 = [trimmed]
+  var k = start + 1
+  while (k < lines.length) {
+    var line3 = lines[k]
+    body3.push(line3)
+    if (line3.indexOf('\\end{' + env + '}') >= 0) return { source: body3.join('\n'), end: k }
+    k += 1
+  }
+  return null
 }
 
 /**
@@ -659,6 +767,24 @@ export function renderRich(parent, text, options) {
         else paintHighlight(pre, codeText, fenceLang)
       }
       continue
+    }
+    // 块级公式：$$ ... $$ / \[ ... \] / \begin{...}...\end{...}
+    // 放在表格之前：$$\begin{aligned}…\end{aligned}$$ 这种收尾行可能带 |，
+    // 但更要紧的是——公式体里的 & 千万别被当表格/列表吃掉。
+    var mathBlock = readMathBlock(lines, i, trimmed)
+    if (mathBlock) {
+      current = null
+      var mathNode = null
+      try {
+        mathNode = mathFromSource(mathBlock.source, { display: true })
+      } catch (error) {
+        mathNode = null
+      }
+      if (mathNode) {
+        parent.appendChild(mathNode)
+        i = mathBlock.end
+        continue
+      }
     }
     // 表格：当前行以 | 开头且下一行是分隔行
     if (trimmed.charAt(0) === '|' && i + 1 < lines.length && isTableSeparator(lines[i + 1].trim())) {

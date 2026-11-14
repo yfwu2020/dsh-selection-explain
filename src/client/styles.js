@@ -179,6 +179,85 @@ export var CSS = [
   '.dsh-sel-table th{background:var(--dsw-alias-interactive-bg-hover,rgba(140,140,140,.12));font-weight:600;white-space:nowrap}',
   '.dsh-sel-table tbody tr:nth-child(even) td{background:rgba(140,140,140,.05)}',
   '.dsh-sel-hr{border:0;border-top:.5px solid var(--dsw-alias-border-l4,rgba(140,140,140,.28));margin:11px 0}',
+  // ── 数学公式（TeX 子集，DOM 见 math.js）──
+  // 行内：inline-block + vertical-align:middle。为什么不用 baseline —— 浏览器的
+  // 一个硬规则：overflow 不是 visible 时，行内块的 baseline 取**底边**，
+  // 一挂 overflow-x 就会整块浮上去；middle 则按盒子中线对 x-height 中线，分式/上标都在位。
+  // 于是"整体升高"这件事交给字体本身的数学轴（Cambria Math 等），不再手调 vertical-align。
+  '.dsh-sel-math{display:inline-block;max-width:100%;overflow-x:auto;overflow-y:hidden;vertical-align:middle;',
+  'font-size:1.03em;line-height:1.25;white-space:nowrap;scrollbar-width:none;color:inherit;',
+  'font-feature-settings:"ss01" 0}',
+  '.dsh-sel-math::-webkit-scrollbar{display:none}',
+  // ⚠️ 显示模式**不能**把 white-space 改回 normal：公式内外没有空格，换行点会落在
+  // 相邻行内盒之间，于是窄小窗里 ∑∑ + ∏ 会被折成两半（实测 268px 宽时确实折了）。
+  // 宁可横向滚动，也不要一个被腰斩的公式。
+  '.dsh-sel-math[data-math=display]{display:block;margin:10px 0;padding:7px 10px;text-align:center;font-size:1.12em;',
+  'border-radius:9px;background:var(--dsw-alias-interactive-bg-hover,rgba(140,140,140,.07))}',
+  '.dsh-sel-mathbody{display:inline-block;max-width:100%;overflow-x:auto;text-align:left;scrollbar-width:none;padding:1px 0}',
+  '.dsh-sel-mathbody::-webkit-scrollbar{display:none}',
+  // 原子
+  '.dsh-sel-mid{font-style:italic}',
+  '.dsh-sel-mupright,.dsh-sel-mstyle .dsh-sel-mupright .dsh-sel-mid{font-style:normal}',
+  '.dsh-sel-mnum{font-variant-numeric:tabular-nums}',
+  '.dsh-sel-mop{margin:0 .06em}',
+  '.dsh-sel-mbin{margin:0 .24em}',
+  '.dsh-sel-mbin.dsh-sel-munary{margin:0 .05em 0 0}',
+  '.dsh-sel-mrel{margin:0 .3em}',
+  '.dsh-sel-mpunct{margin-right:.2em}',
+  '.dsh-sel-mfn{font-style:normal;margin-right:.18em}',
+  '.dsh-sel-mtext{font-style:normal;white-space:pre}',
+  '.dsh-sel-mraw{font-style:normal;opacity:.7;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.93em}',
+  '.dsh-sel-mspace{display:inline-block}',
+  '.dsh-sel-mrow{display:inline}',
+  // 分式：上下两行 + 一条细横线（横线用下行的 border-top，宽窄自然跟着内容走）
+  '.dsh-sel-mfrac{display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle;',
+  'margin:0 .2em;font-size:.97em;line-height:1.22}',
+  '.dsh-sel-mfracn{padding:0 .16em .05em}',
+  '.dsh-sel-mfracd{padding:.05em .16em 0;border-top:.055em solid currentColor}',
+  // 根号：√ 用字形，被开方式靠 border-top 自己长出"横梁"
+  '.dsh-sel-msqrt{display:inline-flex;align-items:stretch;vertical-align:middle;margin:0 .06em}',
+  '.dsh-sel-mrad{font-size:1.24em;line-height:.82;transform:translateY(.03em);font-weight:500}',
+  '.dsh-sel-mradicand{align-self:stretch;border-top:.055em solid currentColor;padding:.1em .16em 0 .05em;margin-left:-.03em}',
+  '.dsh-sel-mindex{font-size:.6em;align-self:flex-start;transform:translateY(-.02em);margin-right:-.2em}',
+  // 上下标：单独出现时靠 vertical-align 抬/压；同时出现时折成一列
+  '.dsh-sel-mbase{display:inline-block;white-space:nowrap}',
+  '.dsh-sel-msup{font-size:.72em;line-height:0;vertical-align:.48em;margin-left:.04em}',
+  '.dsh-sel-msub{font-size:.72em;line-height:0;vertical-align:-.24em;margin-left:.04em}',
+  '.dsh-sel-mscripts{display:inline-flex;flex-direction:column;align-items:flex-start;font-size:.72em;',
+  'line-height:1.05;vertical-align:middle;margin-left:.06em}',
+  '.dsh-sel-mscripts>.dsh-sel-msup,.dsh-sel-mscripts>.dsh-sel-msub{font-size:1em;vertical-align:0;margin-left:0;line-height:1.15}',
+  // 大算子：字形在上、上下限在两侧（显示模式下才是标准的"上下"排布）
+  '.dsh-sel-mbigop{display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle;',
+  'margin:0 .18em;line-height:1.02}',
+  '.dsh-sel-mglyph{font-size:1.4em;line-height:1;font-style:normal}',
+  '.dsh-sel-mbigop-text .dsh-sel-mglyph{font-size:1em;font-style:normal;letter-spacing:.01em}',
+  '.dsh-sel-mbigop-side{flex-direction:row;align-items:center}',
+  '.dsh-sel-mbigop-side-limits{display:inline-flex;flex-direction:column;align-items:flex-start;line-height:1.15;margin-left:-.08em}',
+  '.dsh-sel-mbigop-side-limits>.dsh-sel-mlimit{font-size:.62em}',
+  '.dsh-sel-mlimit{font-size:.66em;line-height:1.1;white-space:nowrap}',
+  // 括号/竖线：按内容高度纵向拉伸（transform 比字体缩放稳，不会顺带把字重拉粗）
+  '.dsh-sel-mdelimwrap{display:inline-flex;align-items:center}',
+  '.dsh-sel-mdelimbase{display:inline-block}',
+  '.dsh-sel-mdelim{display:inline-block;line-height:1;transform-origin:50% 50%;font-style:normal}',
+  // 矩阵 / cases：行列表格 + 可选定界符
+  '.dsh-sel-mmatrix{display:inline-flex;align-items:center;vertical-align:middle;margin:0 .16em}',
+  '.dsh-sel-mmatrix-small{font-size:.85em}',
+  '.dsh-sel-mgrid{display:inline-grid;align-items:center;justify-items:center;column-gap:.8em;row-gap:.34em}',
+  '.dsh-sel-mgrid[data-align=aligned]{column-gap:1.1em}',
+  '.dsh-sel-mcell{white-space:nowrap}',
+  '.dsh-sel-mcell[data-left="1"]{justify-self:start;text-align:left}',
+  '.dsh-sel-mcell[data-right="1"]{justify-self:end;text-align:right}',
+  // 重音与上下划线
+  '.dsh-sel-macc{display:inline-flex;flex-direction:column;align-items:center;vertical-align:middle;line-height:1.1}',
+  '.dsh-sel-maccmark{display:block;line-height:.62;height:.46em;font-style:normal;font-weight:600}',
+  '.dsh-sel-maccmark[data-draw=char]{font-size:1.16em}',
+  // 横线/点不用字形画：˜ ¯ ˙ 这三档在正文里又小又淡（30px 下实测几乎看不见）
+  '.dsh-sel-maccmark[data-draw=bar]{width:.66em;height:0;border-top:.09em solid currentColor;margin-bottom:.1em}',
+  '.dsh-sel-maccmark[data-draw=dot]{width:.15em;height:.15em;border-radius:50%;background:currentColor;margin-bottom:.14em}',
+  '.dsh-sel-mover{display:inline-block;border-top:.055em solid currentColor;padding-top:.06em}',
+  '.dsh-sel-munder{display:inline-block;border-bottom:.055em solid currentColor;padding-bottom:.06em}',
+  '.dsh-sel-mstyle{display:inline}',
+  '.dsh-sel-mbold{font-weight:600}',
   '.dsh-sel-code{padding:1px 5px;border-radius:5px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;',
   'background:var(--dsw-alias-interactive-bg-hover,rgba(140,140,140,.18))}',
   // 代码配色：--hl-* 由两套调色板提供（浅色 = GitHub Light / 深色 = One Dark 风格）。
