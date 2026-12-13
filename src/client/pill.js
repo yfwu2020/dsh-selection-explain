@@ -1,5 +1,5 @@
 import { createPillState } from './state.js'
-import { PILL_POS, PILL_BALL_SIZE, PILL_FALLBACK_MAX, PILL_STAR_EASE, PILL_STAR_TIP_END, PILL_STAR_BODY_START, PILL_STAR_SAMPLES, PILL_STAR_POP, PILL_STAR_TWIST, PILL_MORPH_MS, createPreferences, PILL_DRAG_SLOP, PILL_SNAP_RADIUS, PILL_SNAP_MS, HISTORY } from './constants.js'
+import { PILL_POS, PILL_BALL_SIZE, PILL_FALLBACK_MAX, PILL_STAR_EASE, PILL_STAR_TIP_END, PILL_STAR_BODY_START, PILL_STAR_SAMPLES, PILL_STAR_POP, PILL_STAR_TWIST, PILL_MORPH_MS, createPreferences, PILL_DRAG_SLOP, PILL_SNAP_RADIUS, PILL_SNAP_MS, PILL_DOCK_GAP, PILL_DOCK_MAX, PILL_DOCK_MIN, PILL_DOCK_ZONE, PILL_DOCK_CACHE_MS, HISTORY } from './constants.js'
 import { clamp } from './dom.js'
 
 /** pill state and operations; dependencies are supplied as live node/callback accessors. */
@@ -7,6 +7,10 @@ import { clamp } from './dom.js'
 export function createPillController(env) {
   var interaction = env.interaction || createPillState()
   var preferences = env.preferences || createPreferences()
+
+  /** 右下角原生浮层（见 dockRects）的探测缓存 —— 重排很频繁，不做重复的几何测量。 */
+  var dockCacheAt = 0
+  var dockCacheRects = null
 
   /** 胶囊左侧那截"最近一次划的是什么"（太长就截断）。 */
   function pillSnippet() {
@@ -61,6 +65,86 @@ export function createPillController(env) {
     ].join('｜')
     // 画一次就算一次活动：状态在变（翻译中/生成中/完成）时不该被收成小球，也顺便重置静置计时
     notePillActivity()
+  }
+
+  /**
+   * 右下角还"浮"着哪些原生小控件（视口矩形数组）；没有就是空数组。
+   *
+   * 为什么需要：DSH 0.3 起，原生 inspector 在右下角钉了一枚 34×34 的仪表按钮
+   * （`position:fixed; right:16px; bottom:16px`，点开是「卡顿采样」）。它不在
+   * dsh-spend 那套契约里 —— 以前只认费用胶囊、量不到就贴 20/20，正好和它叠着。
+   *
+   * 判据刻意**不写死类名/尺寸**（那是别人包的内部实现，改版就变），只认"行为"：
+   *   · 命中右下角那几个探针点（elementsFromPoint，能穿过我们自己那层 pointer-events:none 的图层）；
+   *   · position:fixed；
+   *   · 小巧（PILL_DOCK_MIN–PILL_DOCK_MAX 见方）：抽屉、面板、整层蒙版都不算；
+   *   · 右边缘和下边缘都贴着角落（≤ PILL_DOCK_ZONE）；
+   *   · 不是我们自己的 DOM，也不是输入框（角落里的 textarea 不是"浮层按钮"）。
+   * 结果缓存 PILL_DOCK_CACHE_MS：它挂在每次重排上，不能每次都做一套几何测量。
+   */
+  function dockRects() {
+    var now = Date.now()
+    if (dockCacheRects && now - dockCacheAt < PILL_DOCK_CACHE_MS) return dockCacheRects
+    var rects = []
+    if (typeof document.elementsFromPoint === 'function') {
+      var W = window.innerWidth
+      var H = window.innerHeight
+      // 探针点按"离右下角多少像素"给：6 个点覆盖常见贴角按钮（16–70px 那一圈）
+      var spots = [[26, 26], [44, 26], [68, 26], [26, 44], [26, 68], [44, 44]]
+      for (var s = 0; s < spots.length; s += 1) {
+        var stack = null
+        try {
+          stack = document.elementsFromPoint(W - spots[s][0], H - spots[s][1])
+        } catch (error) {
+          stack = null
+        }
+        if (!stack) continue
+        for (var i = 0; i < stack.length; i += 1) {
+          var node = stack[i]
+          if (!node || node.nodeType !== 1) continue
+          if (isOwnNode(node)) continue
+          var tag = node.tagName
+          if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') continue
+          var rect = node.getBoundingClientRect()
+          if (rect.width < PILL_DOCK_MIN || rect.height < PILL_DOCK_MIN) continue
+          if (rect.width > PILL_DOCK_MAX || rect.height > PILL_DOCK_MAX) continue
+          if (W - rect.right > PILL_DOCK_ZONE || H - rect.bottom > PILL_DOCK_ZONE) continue
+          var style = window.getComputedStyle(node)
+          if (!style || style.position !== 'fixed') continue
+          if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) continue
+          pushDockRect(rects, rect)
+        }
+      }
+    }
+    dockCacheRects = rects
+    dockCacheAt = now
+    return rects
+  }
+
+  /** 同一个节点会被多个探针点命中：按几何去重。 */
+  function pushDockRect(list, rect) {
+    for (var i = 0; i < list.length; i += 1) {
+      var r = list[i]
+      if (Math.abs(r.left - rect.left) < 1 && Math.abs(r.top - rect.top) < 1 && Math.abs(r.right - rect.right) < 1 && Math.abs(r.bottom - rect.bottom) < 1) return
+    }
+    list.push({ left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom })
+  }
+
+  /** 是不是我们自己的 DOM（胶囊、浮标、面板……都挂在 .dsh-sel-layer 里）。 */
+  function isOwnNode(node) {
+    try {
+      return !!(node.closest && node.closest('.dsh-sel-layer'))
+    } catch (error) {
+      return false
+    }
+  }
+
+  /** 这些浮层里最高的那条上边缘（视口坐标）；没有就是 0。 */
+  function dockTop() {
+    var rects = dockRects()
+    var top = 0
+    for (var i = 0; i < rects.length; i += 1) if (!top || rects[i].top < top) top = rects[i].top
+    return top
   }
 
   /**
@@ -120,6 +204,10 @@ export function createPillController(env) {
     } catch (error) {
       /* noop：量不到就留在兜底位置 */
     }
+    // 右下角还浮着**别人**的小控件（DSH 0.3 的 inspector 仪表球就是那种）：它不在
+    // dsh-spend 那套契约里，所以要单独量，量到就整体抬到它上面 —— 否则两枚圆叠在一起。
+    var stackTop = dockTop()
+    if (stackTop > 0) bottom = Math.max(bottom, Math.round(window.innerHeight - stackTop + PILL_DOCK_GAP))
     return { right: right, bottom: bottom, width: width }
   }
 
@@ -182,6 +270,9 @@ export function createPillController(env) {
    * 自由摆放时也必须还在视口里（用户拖出去过 / 窗口变小了）。
    * 右边缘为锚：先把右边缘夹进视口，再保证左边缘不出界（展开变宽时右边缘可能被推右一点）。
    * 位置没变就一个像素都不写。
+   *
+   * 另外：右下角那枚原生浮层（inspector 球）值得让 —— 横向压在同一角上时把胶囊**抬**上去
+   * （只抬不降：用户放在更高的地方就一个像素都不动，位置仍然归他）。
    */
   function clampFreePill() {
     if (!interaction.pillFreeRight) return false
@@ -190,6 +281,14 @@ export function createPillController(env) {
     var right = clamp(interaction.pillFreeRight.right, w + 4, Math.max(w + 4, window.innerWidth - 4))
     var top = clamp(interaction.pillFreeRight.y - h / 2, 4, Math.max(4, window.innerHeight - h - 4))
     var y = top + h / 2
+    var docks = dockRects()
+    for (var i = 0; i < docks.length; i += 1) {
+      var dock = docks[i]
+      // 横向没压在同一角上就不用让（用户可能把胶囊拖到屏幕左边去了）
+      if (right <= dock.left + 4 || right - w >= dock.right - 4) continue
+      var capped = dock.top - PILL_DOCK_GAP - h / 2
+      if (y > capped) y = Math.max(4 + h / 2, capped)
+    }
     if (Math.abs(right - interaction.pillFreeRight.right) < 0.5 && Math.abs(y - interaction.pillFreeRight.y) < 0.5) return false
     interaction.pillFreeRight = { right: right, y: y }
     applyFreePill()
@@ -210,12 +309,13 @@ export function createPillController(env) {
   }
 
   /**
-   * 把胶囊摆到右下角"费用胶囊"上方。
+   * 把胶囊摆到右下角"费用胶囊"上方（费用胶囊不在时，抬到那枚原生浮层上方）。
    *
    * 三种处境：
-   *   · anchor（默认）：贴费用胶囊；量不到就贴右下角 20/20，宽度收到 PILL_FALLBACK_MAX；
+   *   · anchor（默认）：贴费用胶囊；量不到就贴右下角 20/20 —— 但右下角还有原生浮层
+   *     （DSH 0.3 的 inspector 仪表球）时就抬到它上面，宽度收到 PILL_FALLBACK_MAX；
    *   · free：用户把它拖到别处了 —— 位置归用户（**右边缘**为锚，见 applyFreePill），
-   *     这里只保证"别掉出视口"；
+   *     这里只保证"别掉出视口、别压住右下角那枚浮层"；
    *   · ball：静置太久收成小球 —— 上限收到 PILL_BALL_SIZE（见 collapsePill）。
    * 宽度和上限三种处境都一样算（拖动不该顺手改宽度），只有位置分家。
    */
@@ -661,6 +761,26 @@ export function createPillController(env) {
     }, interaction.pillPollDelay)
   }
 
+  /** 重贴请求的排队句柄（见 schedulePillPlace）。 */
+  var pillPlaceId = 0
+
+  /**
+   * DOM 变了就"一拍之后"重贴一次（多次触发只算一次）。
+   *
+   * 为什么不能只靠轮询：右下角那枚原生浮层是 React 后挂上去的，轮询已经退避到
+   * 几十秒时，它一出现胶囊就会有一阵子压在它身上。这个入口挂在宿主那个既有的
+   * MutationObserver 上（见 index.js），比轮询快、又不额外开观察器。
+   */
+  function schedulePillPlace() {
+    // DOM 变了 → 浮层的几何也可能变了：把缓存打掉，下一次重排必须重新量
+    dockCacheAt = 0
+    if (pillPlaceId) return
+    pillPlaceId = env.later(function () {
+      pillPlaceId = 0
+      placePill()
+    }, 200)
+  }
+
   /**
    * 点胶囊：**开关小窗**。
    * 关着 → 回到"最近一次小窗"的状态（内存里没有了就回放 host 上的最近一条）；
@@ -719,6 +839,7 @@ export function createPillController(env) {
     notePillActivity,
     loadPillPos,
     placePill,
+    schedulePillPlace,
     ensureResizeWatch,
     schedulePillPlacer,
     paintPill,

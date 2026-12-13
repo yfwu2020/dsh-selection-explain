@@ -268,6 +268,31 @@ export var PILL_FALLBACK_MAX = 200
 /** 收成小球后的直径（px）。收球 = 把 max-width 收到它（能过渡，所以收/放都是动画）。 */
 export var PILL_BALL_SIZE = 32
 
+// —— 右下角"原生浮层"避让（DSH 0.3 起那枚 inspector 仪表球） ——
+/**
+ * DSH 0.3 起，原生 inspector 在右下角钉了一枚 34×34 的仪表按钮
+ * （`position:fixed; right:16px; bottom:16px`，点开是「卡顿采样」）。它**不在**
+ * dsh-spend 那套契约里 —— 我们以前"量不到费用胶囊就贴 20/20"，正好和它叠在一起。
+ *
+ * 下面这几个数只用来**认出**这类贴角浮层（按行为认，不写死类名/尺寸：那是别人包的
+ * 内部实现，改版就变），以及决定让出多少。
+ */
+
+/** 胶囊下边缘与浮层上边缘之间的间距（px，与"贴费用胶囊"那条 +10 是同一套节奏）。 */
+export var PILL_DOCK_GAP = 10
+
+/** 只认小巧的浮层：最大边长（px）。超过它就是面板 / 抽屉 / 整层蒙版，不算。 */
+export var PILL_DOCK_MAX = 140
+
+/** 最小边长（px）。小于它多半是角标之类的装饰，不算。 */
+export var PILL_DOCK_MIN = 12
+
+/** "贴着右下角"的判定带宽（px）：右边缘与下边缘都在这条带里，才算抢同一个角。 */
+export var PILL_DOCK_ZONE = 140
+
+/** 探测结果缓存时长（ms）：重排很频繁，没必要每次都做一套几何测量。 */
+export var PILL_DOCK_CACHE_MS = 400
+
 /** 松手时离"贴角位置"多近就吸附回去（px，按左上角比）。 */
 export var PILL_SNAP_RADIUS = 96
 

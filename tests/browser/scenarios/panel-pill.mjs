@@ -450,4 +450,28 @@ export async function runPill(scope) {
         scope.hook.close();
         await sleep(120);
     }
+    // ⑮ 右下角来了一枚**原生浮层**（DSH 0.3 的 inspector 仪表球：34×34、right:16 / bottom:16）。
+    //    以前我们只认 dsh-spend 的费用胶囊，量不到就贴 20/20 —— 正好和它叠在一起。
+    //    现在要抬到它上面；它走了要回到 20/20。判据见源码 dockRects()：按行为认，不写死类名。
+    {
+        scope.hook.place();
+        var beforeDock = scope.hook.pillState();
+        check('（前置）没有右下角浮层时：仍然贴 20/20', beforeDock.rect.right === 20 && beforeDock.rect.bottom === 20, beforeDock.rect.right + '/' + beforeDock.rect.bottom);
+        var nativeDock = document.createElement('button');
+        nativeDock.setAttribute('aria-label', '卡顿采样');
+        nativeDock.style.cssText = 'position:fixed;right:16px;bottom:16px;width:34px;height:34px;border-radius:100px;border:0;padding:0;background:#fff';
+        document.body.appendChild(nativeDock);
+        // 走真实那条路：DOM 一变 → MutationObserver → 200ms 后重贴；别手动 place()，
+        // 那会撞上"刚量过 400ms 内不重量"的探测缓存，测出来的就不是真实行为。
+        await sleep(340);
+        var overDock = scope.hook.pillState();
+        check('有原生浮层：胶囊抬到它上面（下边缘 16+34+10 = 60）', overDock.rect.bottom === 60, 'bottom=' + overDock.rect.bottom);
+        check('有原生浮层：右边缘仍对齐 20（横向不动）', overDock.rect.right === 20, 'right=' + overDock.rect.right);
+        check('有原生浮层：两枚不重叠（浮层上边缘是 50）', overDock.rect.bottom >= 34 + 16 + 10, 'bottom=' + overDock.rect.bottom + '，浮层上边缘 = ' + (window.innerHeight - 50));
+        // 浮层走了 → 回到兜底 20/20（同样走观察器那条路）
+        nativeDock.remove();
+        await sleep(340);
+        var afterDock = scope.hook.pillState();
+        check('浮层离开后回到 20/20', afterDock.rect.right === 20 && afterDock.rect.bottom === 20, afterDock.rect.right + '/' + afterDock.rect.bottom);
+    }
 }

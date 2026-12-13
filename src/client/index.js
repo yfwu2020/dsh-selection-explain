@@ -275,8 +275,13 @@ export function apply(ctx) {
 
   // 侧边栏里的预览帧是宿主 React 渲染的：新开标签、切预览/源码、文件变了都会换帧，
   // 所以既要初始扫一遍，也要盯着 DOM（只盯 srcdoc/src 两个属性 + 子节点增删）。
+  // 同一条通知顺手喂给胶囊：宿主右下角的浮层（DSH 0.3 的 inspector 仪表球）也是
+  // React 后挂上去的，等轮询就太慢了 —— 一出现就该把胶囊抬到它上面。
   if (typeof MutationObserver === 'function') {
-    previewController.bridgeObserver = new MutationObserver(previewController.scheduleBridgeScan)
+    previewController.bridgeObserver = new MutationObserver(function () {
+      previewController.scheduleBridgeScan()
+      pillController.schedulePillPlace()
+    })
     previewController.bridgeObserver.observe(document.body || document.documentElement, {
       childList: true,
       subtree: true,

@@ -64,7 +64,8 @@ export function createClientView() {
 
   /**
    * 悬浮状态胶囊：显示"最近一次划词现在处于什么状态"，点一下回到那个小窗。
-   * 位置由 placePill() 动态贴到右下角费用胶囊（dsh-spend）上方；老版本没装那个插件时用兜底位置。
+   * 位置由 placePill() 动态贴到右下角费用胶囊（dsh-spend）上方；没装那个插件时贴 20/20，
+   * 右下角还有原生浮层（DSH 0.3 的 inspector 仪表球）时再抬到它上面。
    */
   var pill = el('div', 'dsh-sel-pill')
 
