@@ -139,12 +139,24 @@ export function createPillController(env) {
     }
   }
 
-  /** 这些浮层里最高的那条上边缘（视口坐标）；没有就是 0。 */
-  function dockTop() {
+  /**
+   * 最上面那枚浮层的位置（视口坐标 + 到视口右/下的边距 + 尺寸）；没有就是 null。
+   *
+   * 竖向要它的 `top`（把胶囊抬上去），横向要它的**右边距**和宽度 —— 胶囊以前固定
+   * `right:20`，而它贴在 16：两枚圆并排看是"错开一格"（用户实拍报的就是这个）。
+   */
+  function dockAnchor() {
     var rects = dockRects()
-    var top = 0
-    for (var i = 0; i < rects.length; i += 1) if (!top || rects[i].top < top) top = rects[i].top
-    return top
+    var best = null
+    for (var i = 0; i < rects.length; i += 1) if (!best || rects[i].top < best.top) best = rects[i]
+    if (!best) return null
+    return {
+      top: best.top,
+      bottom: window.innerHeight - best.bottom,
+      right: window.innerWidth - best.right,
+      width: best.right - best.left,
+      height: best.bottom - best.top,
+    }
   }
 
   /**
@@ -206,8 +218,17 @@ export function createPillController(env) {
     }
     // 右下角还浮着**别人**的小控件（DSH 0.3 的 inspector 仪表球就是那种）：它不在
     // dsh-spend 那套契约里，所以要单独量，量到就整体抬到它上面 —— 否则两枚圆叠在一起。
-    var stackTop = dockTop()
-    if (stackTop > 0) bottom = Math.max(bottom, Math.round(window.innerHeight - stackTop + PILL_DOCK_GAP))
+    // 横向也跟着它：以前固定 right:20，它贴 16，两枚圆看着错开一格（用户实拍报的）。
+    var dock = dockAnchor()
+    if (dock) {
+      bottom = Math.max(bottom, Math.round(dock.bottom + dock.height + PILL_DOCK_GAP))
+      if (width === 0) {
+        // 展开态对齐**右边缘**；收球态让两枚圆的**圆心**重合（32 vs 34 差 1px，
+        // 差这 1px 在 1x 下看不出来，但两个圆叠成一列时值得抠掉）。
+        var inset = interaction.pillBall ? (dock.width - PILL_BALL_SIZE) / 2 : 0
+        right = Math.max(8, Math.round(dock.right + inset))
+      }
+    }
     return { right: right, bottom: bottom, width: width }
   }
 

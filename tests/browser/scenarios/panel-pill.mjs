@@ -215,7 +215,7 @@ export async function runPill(scope) {
         await sleep(200);
     }
     // ⑬ 静置收球：**没有费用胶囊**时收成小球；有费用胶囊 / 小窗开着 / 鼠标停着都不收。
-    //    过渡已冻住，所以"收成 32×32"是同步可断言的；"到底有没有过渡"在 ⑪ 用 computed style 断言过。
+    //    过渡已冻住，所以"收成 34×34"是同步可断言的；"到底有没有过渡"在 ⑪ 用 computed style 断言过。
     {
         var pillBall = scope.hook.pill();
         scope.panelIsOpen = function () {
@@ -230,7 +230,7 @@ export async function runPill(scope) {
         var idleCollapsed = scope.hook.pillIdle();
         var balled = scope.hook.pillState();
         check('没有费用胶囊 → 静置收球', idleCollapsed === true && balled.ball === true, JSON.stringify(balled.style));
-        check('收成小球：32×32 的圆', balled.rect.width === balled.ballSize && balled.rect.height === balled.ballSize, balled.rect.width + '×' + balled.rect.height);
+        check('收成小球：34×34 的圆（与宿主右下角那枚同尺寸）', balled.rect.width === balled.ballSize && balled.rect.height === balled.ballSize, balled.rect.width + '×' + balled.rect.height);
         check('小球仍然贴着右下角（位置没跑）', balled.rect.right === 20 && balled.rect.bottom === 20, balled.rect.right + '/' + balled.rect.bottom);
         check('锚定态收球：以胶囊自己的右边缘为锚（右边缘不动，往左收成球）', Math.abs((window.innerWidth - balled.rect.right) - anchoredRightBefore) <= 1, '右边缘 ' + anchoredRightBefore.toFixed(1) + ' → ' + (window.innerWidth - balled.rect.right).toFixed(1));
         // ── 球心里的星芒：收球时 d 换成星、展开时换回圆点，几何都得对得上 ──
@@ -265,7 +265,10 @@ export async function runPill(scope) {
         var ballRect = pillBall.getBoundingClientRect();
         var canvasRect = starCanvas.getBoundingClientRect();
         check('星芒在球里居中（图形中心 = 球的中心，±0.6px）', Math.abs(canvasRect.left + canvasRect.width / 2 - (ballRect.left + ballRect.width / 2)) <= 0.6, '画布中心 ' + (canvasRect.left + canvasRect.width / 2).toFixed(1) + ' vs 球中心 ' + (ballRect.left + ballRect.width / 2).toFixed(1));
-        check('球态画布用 -1px 负边距摆正（内宽 32-2 边框 = 30）', getComputedStyle(starCanvas).marginLeft === '-1px', getComputedStyle(starCanvas).marginLeft);
+        // 球径变了（34），边距要跟着推：内宽 = 球径 - 2(边框)，两侧各 (内宽 - 画布 32) / 2。
+        // 以前写死 -1px（那是 32 球径时的值），球变大后就会偏 1px —— 上面那条"居中"断言就是抓它的。
+        var wantIconMargin = String((scope.hook.pillState().ballSize - 2 - 32) / 2) + 'px';
+        check('球态画布边距由球径推出来（不是写死的 -1px）', getComputedStyle(starCanvas).marginLeft === wantIconMargin, getComputedStyle(starCanvas).marginLeft + ' vs ' + wantIconMargin);
         // 同步画到终点，再量终态几何（不受计时器与异步活动影响）
         scope.hook.pillStarTo(1);
         var starD = starPath.getAttribute('d');
@@ -381,7 +384,7 @@ export async function runPill(scope) {
             check('自由摆放时收球：右边缘不动（±1px，往左收成球）', ballFree.ball === true && Math.abs(ballFree.rect.right - rightBefore) <= 1, '右边缘 ' + rightBefore.toFixed(1) + ' → ' + ballFree.rect.right.toFixed(1));
             var geoRightBefore = window.innerWidth - rightBefore;
             var geoRightBall = window.innerWidth - ballFree.rect.right;
-            check('自由摆放时收球：球确实贴到了右边缘（球右边 = 原胶囊右边，球宽 32）', Math.abs(geoRightBall - geoRightBefore) <= 1 && ballFree.rect.width === ballFree.ballSize, '几何右边 ' + geoRightBefore.toFixed(1) + ' → ' + geoRightBall.toFixed(1) + '，球宽 ' + ballFree.rect.width);
+            check('自由摆放时收球：球确实贴到了右边缘（球右边 = 原胶囊右边，球宽 34）', Math.abs(geoRightBall - geoRightBefore) <= 1 && ballFree.rect.width === ballFree.ballSize, '几何右边 ' + geoRightBefore.toFixed(1) + ' → ' + geoRightBall.toFixed(1) + '，球宽 ' + ballFree.rect.width);
             pillBall.dispatchEvent(new MouseEvent('mouseenter', { view: window }));
             var wideAgain = scope.hook.pillState();
             check('自由摆放时展开：右边缘也不动（±1px）', wideAgain.ball === false && Math.abs(wideAgain.rect.right - rightBefore) <= 1, '右边缘 ' + rightBefore.toFixed(1) + ' → ' + wideAgain.rect.right.toFixed(1));
@@ -466,8 +469,32 @@ export async function runPill(scope) {
         await sleep(340);
         var overDock = scope.hook.pillState();
         check('有原生浮层：胶囊抬到它上面（下边缘 16+34+10 = 60）', overDock.rect.bottom === 60, 'bottom=' + overDock.rect.bottom);
-        check('有原生浮层：右边缘仍对齐 20（横向不动）', overDock.rect.right === 20, 'right=' + overDock.rect.right);
+        // 横向跟着它走：右边距 16，和那枚浮层同一条竖线（球径也改成 34，圆心自然重合）。
+        check('有原生浮层：右边距跟着它（16，不再固定 20）', overDock.rect.right === 16, 'right=' + overDock.rect.right);
         check('有原生浮层：两枚不重叠（浮层上边缘是 50）', overDock.rect.bottom >= 34 + 16 + 10, 'bottom=' + overDock.rect.bottom + '，浮层上边缘 = ' + (window.innerHeight - 50));
+        // 形状：**跟随宿主**（DSH 0.3 给 `*` 上了 corner-shape:superellipse(1.5)），我们不再强行掰回正圆
+        // —— 用户要的就是"和宿主一致的形状"，只把尺寸对齐。测试页本身没有那条规则，
+        // 所以这里把宿主那条照抄进来，才验得出"我们没覆盖它"。
+        var hostShape = document.createElement('style');
+        hostShape.id = 'fake-host-corner-shape';
+        hostShape.textContent = '@supports (corner-shape: superellipse(1.5)) { *, *::before, *::after { corner-shape: superellipse(1.5) } }';
+        document.head.appendChild(hostShape);
+        var pillCorner = getComputedStyle(scope.hook.pill()).cornerShape;
+        var dockCorner = getComputedStyle(nativeDock).cornerShape;
+        check('胶囊形状跟随宿主（superellipse 1.5，不强行 round）', pillCorner === dockCorner, 'pill=' + pillCorner + ' / 浮层=' + dockCorner);
+        hostShape.remove();
+        // 收球态：两枚圆的圆心在同一竖线上（差 ≤1px）
+        if (!scope.hook.pillState().ball) {
+            var collapsed = scope.hook.pillIdle();
+            check('（前置）能收球（没有费用胶囊、小窗关着）', collapsed === true, String(collapsed));
+            scope.hook.place();
+        }
+        var ballOverDock = scope.hook.pillState();
+        var dockRect = nativeDock.getBoundingClientRect();
+        var ballRect = scope.hook.pill().getBoundingClientRect();
+        check('收球态：球径 34（和那枚浮层一样大）', ballOverDock.rect.width === 34 && ballOverDock.rect.height === 34, ballOverDock.rect.width + '×' + ballOverDock.rect.height);
+        check('收球态：右边距 16（两枚同尺寸，圆心自然重合）', ballOverDock.rect.right === 16, 'right=' + ballOverDock.rect.right);
+        check('收球态：两枚圆的圆心对齐（差 ≤1px）', Math.abs((ballRect.left + ballRect.right) / 2 - (dockRect.left + dockRect.right) / 2) <= 1, 'ball ' + ((ballRect.left + ballRect.right) / 2).toFixed(1) + ' vs dock ' + ((dockRect.left + dockRect.right) / 2).toFixed(1));
         // 浮层走了 → 回到兜底 20/20（同样走观察器那条路）
         nativeDock.remove();
         await sleep(340);

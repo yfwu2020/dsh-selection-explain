@@ -266,7 +266,16 @@ export var FONT =
 export var PILL_FALLBACK_MAX = 200
 
 /** 收成小球后的直径（px）。收球 = 把 max-width 收到它（能过渡，所以收/放都是动画）。 */
-export var PILL_BALL_SIZE = 32
+export var PILL_BALL_SIZE = 34
+
+/**
+ * 展开态胶囊的高度（px）。
+ *
+ * 和球径分开：球要跟 DSH 右下角那枚原生浮层同尺寸（34），而展开态的高度要**继续**
+ * 和 dsh-spend 的费用胶囊对齐（32，见"高度差 0"那条实测）；两者不再是同一个数。
+ * 收/放时 height 也跟着过渡（PILL_MORPH），所以球和胶囊之间不会跳一下。
+ */
+export var PILL_HEIGHT = 32
 
 // —— 右下角"原生浮层"避让（DSH 0.3 起那枚 inspector 仪表球） ——
 /**

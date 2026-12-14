@@ -1,4 +1,4 @@
-import { FONT, Z_BTN, Z_PANEL, PILL_BALL_SIZE, PILL_MORPH } from './constants.js'
+import { FONT, Z_BTN, Z_PANEL, PILL_BALL_SIZE, PILL_HEIGHT, PILL_MORPH } from './constants.js'
 
 // ────────────────────────────── 样式 ──────────────────────────────
 
@@ -675,21 +675,21 @@ export var CSS = [
   // 所有会变的属性都必须挂同一条（时长/曲线一致），否则中间某一帧的宽度由**另一条曲线**决定，
   // 对称性就破了 —— 这也是下面 min-width / padding / gap / 文字 max-width 都要一起过渡的原因。
   '.dsh-sel-pill{position:fixed;right:20px;bottom:64px;z-index:' + String(Z_BTN) + ';display:flex;align-items:center;gap:8px;',
-  // height 钉死 32：收球时 padding 要归零，若高度由 padding 撑，展开那一下会先被压扁再长回来
-  // （实测的"不流畅"之一）。min-width 给数值 0，好让"球→胶囊"能从 32 平滑过渡回 0。
-  'box-sizing:border-box;height:' + String(PILL_BALL_SIZE) + 'px;min-width:0;padding:6px 14px;border-radius:999px;cursor:pointer;user-select:none;max-width:280px;white-space:nowrap;',
+  // height 钉死（PILL_HEIGHT）：收球时 padding 要归零，若高度由 padding 撑，展开那一下会先被压扁再长回来
+  // （实测的"不流畅"之一）。min-width 给数值 0，好让"球→胶囊"能从球径平滑过渡回 0。
+  'box-sizing:border-box;height:' + String(PILL_HEIGHT) + 'px;min-width:0;padding:6px 14px;border-radius:999px;cursor:pointer;user-select:none;max-width:280px;white-space:nowrap;',
   'background:var(--dsw-alias-bg-base,#fff);color:var(--dsw-alias-label-primary,#24292f);',
   'border:1px solid var(--dsw-alias-border-l2,rgba(128,128,128,.22));box-shadow:0 4px 16px rgba(0,0,0,.12);',
   'font-family:inherit;font-size:12px;line-height:18px;font-weight:400}',
   '.dsh-sel-pill[data-ready="1"]{transition:box-shadow .15s ease,width ' + PILL_MORPH + ',',
-  'max-width ' + PILL_MORPH + ',min-width ' + PILL_MORPH + ',padding ' + PILL_MORPH + ',gap ' + PILL_MORPH + ',',
+  'height ' + PILL_MORPH + ',max-width ' + PILL_MORPH + ',min-width ' + PILL_MORPH + ',padding ' + PILL_MORPH + ',gap ' + PILL_MORPH + ',',
   'left ' + PILL_MORPH + ',top ' + PILL_MORPH + ',right ' + PILL_MORPH + ',bottom ' + PILL_MORPH + '}',
   // 鼠标正按着拖：位置每帧都在变，有过渡就"黏手"
   '.dsh-sel-pill[data-drag="1"]{transition:none;cursor:grabbing}',
-  // 收成小球：只改**能过渡的属性** —— 宽度由内联 max-width/min-width 收到 32（见 placePill），
-  // 这里把 padding/gap 归零。刻意不用 justify-content:center 让圆点居中：那是离散属性、
-  // 一翻就跳（圆点会瞬移），改用圆点自己的 margin-left（可过渡）把它挪到圆的中心。
-  '.dsh-sel-pill[data-ball="1"]{padding:0;gap:0}',
+  // 收成小球：只改**能过渡的属性** —— 宽高由内联 max-width/min-width 收到球径（见 placePill）
+  // 加上这里的 height，padding/gap 归零。刻意不用 justify-content:center 让圆点居中：
+  // 那是离散属性、一翻就跳（圆点会瞬移），改用圆点自己的 margin-left（可过渡）把它挪到圆的中心。
+  '.dsh-sel-pill[data-ball="1"]{padding:0;gap:0;height:' + String(PILL_BALL_SIZE) + 'px}',
   // 三段文字（名字 / 状态 / 箭头）收起来：max-width 过渡 + 淡出，而不是 display:none（那个没法过渡）。
   // ⚠️ 基础态必须给一个**数值** max-width（320px，比任何内容都宽 = 等于不限制）：
   //    否则它是从 none 过渡到 0，而 none 不可插值 —— 文字会瞬间塌掉。
@@ -710,8 +710,10 @@ export var CSS = [
   // path 的坐标中心是 (0,0)。百分比原点在 SVG 中却算成 (16px,16px)，
   // 旋转 -8° 会把圆点墨迹推到画布右上方；必须绕路径真正的中心转。
   '.dsh-sel-pillstar{transform-origin:0 0}',
-  // 球态：画布在 32px 的圆里居中 —— 内宽 32-2(边框)=30，两侧各 -1px 负边距正好摆正（中心 16）
-  '.dsh-sel-pill[data-ball="1"] .dsh-sel-pillicon{margin:0 -1px}',
+  // 球态：画布在球里居中 —— 内宽 = 球径 - 2(边框)，两侧负边距取 (内宽 - 画布 32) / 2。
+  // 推导出来而不是写死：球径跟右下角那枚原生浮层同尺寸（34 → 内宽 32 → 边距 0；
+  // 以前球是 32 → 内宽 30 → 边距 -1）。写死 -1 时会偏 1px（测试量的是画布中心 vs 球中心）。
+  '.dsh-sel-pill[data-ball="1"] .dsh-sel-pillicon{margin:0 ' + String((PILL_BALL_SIZE - 2 - 32) / 2) + 'px}',
   // 状态色照旧，只是从圆点的 background 挪到星的 fill；
   // "进行中"的呼吸动画挂在画布上（transform 绕自身中心缩放，和原来的圆点脉冲同一条 keyframes）
   '.dsh-sel-pill[data-tone=busy] .dsh-sel-pillstar{fill:var(--sel-a1,#0d9488)}',
