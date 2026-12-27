@@ -277,11 +277,13 @@ export var PILL_BALL_SIZE = 34
  */
 export var PILL_HEIGHT = 32
 
-// —— 右下角"原生浮层"避让（DSH 0.3 起那枚 inspector 仪表球） ——
+// —— 右下角"原生浮层"避让（DSH 0.3 起那枚 inspector 仪表按钮） ——
 /**
- * DSH 0.3 起，原生 inspector 在右下角钉了一枚 34×34 的仪表按钮
- * （`position:fixed; right:16px; bottom:16px`，点开是「卡顿采样」）。它**不在**
- * dsh-spend 那套契约里 —— 我们以前"量不到费用胶囊就贴 20/20"，正好和它叠在一起。
+ * DSH 0.3 起，原生 inspector 在右下角钉了一枚 34×34 的仪表按钮（点开是「卡顿采样」）。
+ * 它**不在** dsh-spend 那套契约里 —— 我们以前"量不到费用胶囊就贴 20/20"，正好和它叠在一起。
+ * DSH 0.4 又把这枚按钮从自身 `position:fixed` 改成了「fixed 轨道里的 absolute 按钮」，
+ * 还能顺着轨道拖动 —— 所以识别按"是不是浮着的小控件 / 宿主 shell.overlay 里的控件"来，
+ * 不写死定位写法；另外再用胶囊实际矩形的命中检测兜底（见 pill.js 的 blockersUnder）。
  *
  * 下面这几个数只用来**认出**这类贴角浮层（按行为认，不写死类名/尺寸：那是别人包的
  * 内部实现，改版就变），以及决定让出多少。

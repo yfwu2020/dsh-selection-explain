@@ -501,4 +501,132 @@ export async function runPill(scope) {
         var afterDock = scope.hook.pillState();
         check('浮层离开后回到 20/20', afterDock.rect.right === 20 && afterDock.rect.bottom === 20, afterDock.rect.right + '/' + afterDock.rect.bottom);
     }
+    // ⑯ DSH 0.4 起 inspector 那枚按钮换了结构：不再是自身 fixed，而是
+    //    「fixed 的整列轨道（pointer-events:none）里放一枚 absolute 的 34×34 按钮」，还能沿轨道拖动。
+    //    旧判据「自身必须 position:fixed」会整枚漏掉 —— 胶囊回到 20/20，正好压在它身上（用户实拍）。
+    //    现在要：① 认得出来并抬到上方 ② 拖到会重合的位置后跟得上 ③ 探针点没覆盖到的浮层也压不着
+    //    ④ 自由摆放时同样避让 ⑤ 浮层走了回 20/20。
+    {
+        var pill16 = scope.hook.pill();
+        if (scope.hook.pillState().ball === true) {
+            pill16.dispatchEvent(new MouseEvent('mouseenter', { view: window }));
+            await sleep(60);
+        }
+        scope.hook.place();
+        await sleep(30);
+        var base16 = scope.hook.pillState();
+        check('⑯（前置）没有右下角浮层：仍贴 20/20', base16.rect.right === 20 && base16.rect.bottom === 20, base16.rect.right + '/' + base16.rect.bottom);
+        // 按 DSH 0.4.0 的真实结构搭：fixed 轨道从 92 到屏底 16、宽 34、pointer-events:none；
+        // 按钮 absolute、34×34，默认贴在轨道最底端（= 离视口底 16）。
+        var track = document.createElement('div');
+        track.id = 'fake-inspector-track';
+        track.style.cssText = 'position:fixed;top:92px;right:16px;bottom:16px;width:34px;pointer-events:none';
+        var trackBtn = document.createElement('button');
+        trackBtn.type = 'button';
+        trackBtn.setAttribute('aria-label', '卡顿采样');
+        trackBtn.style.cssText = 'position:absolute;top:calc(100% - 34px);left:0;width:34px;height:34px;padding:0;border:0;border-radius:100px;pointer-events:auto';
+        track.appendChild(trackBtn);
+        document.body.appendChild(track);
+        // 走真实那条路：DOM 变化 → MutationObserver → 200ms 后重贴
+        await sleep(340);
+        var over16 = scope.hook.pillState();
+        var trackBtnRect = trackBtn.getBoundingClientRect();
+        var pillRect16 = pill16.getBoundingClientRect();
+        check('⑯ 0.4 结构（fixed 轨道 + absolute 按钮）：识别为浮层并抬到它上面（bottom=60）', over16.rect.bottom === 60, 'bottom=' + over16.rect.bottom);
+        check('⑯ 0.4 结构：右边距跟它同一条竖线（16）', over16.rect.right === 16, 'right=' + over16.rect.right);
+        check('⑯ 0.4 结构：几何上不重叠（留 10px 间距）', pillRect16.bottom <= trackBtnRect.top - 9.5, 'pill.bottom=' + pillRect16.bottom.toFixed(1) + ' / btn.top=' + trackBtnRect.top.toFixed(1));
+        // 顺着轨道拖动（只改按钮自己的 style，不增删节点）：挪到会与胶囊重合的高度。
+        // 轨道 bottom 在屏底 16；按钮 bottom:40 → 占离底 56–90；胶囊此时占离底 60–92，正好压住。
+        trackBtn.style.top = 'auto';
+        trackBtn.style.bottom = '40px';
+        window.dispatchEvent(new Event('pointerup'));
+        await sleep(340);
+        var dragged16 = scope.hook.pillState();
+        var draggedBtnRect = trackBtn.getBoundingClientRect();
+        var draggedPillRect = pill16.getBoundingClientRect();
+        check('⑯ 沿轨道拖到会重合的位置：胶囊跟着抬上去（离底 56+34+10=100）', dragged16.rect.bottom === 100, 'bottom=' + dragged16.rect.bottom);
+        check('⑯ 拖动后仍不重叠', draggedPillRect.bottom <= draggedBtnRect.top - 9.5, 'pill.bottom=' + draggedPillRect.bottom.toFixed(1) + ' / btn.top=' + draggedBtnRect.top.toFixed(1));
+        track.remove();
+        await sleep(340);
+        var afterTrack = scope.hook.pillState();
+        check('⑯ 0.4 浮层移走：回到 20/20', afterTrack.rect.right === 20 && afterTrack.rect.bottom === 20, afterTrack.rect.right + '/' + afterTrack.rect.bottom);
+        // 再往以后的写法：宿主把按钮放进自己的 `shell.overlay` 插槽、用 flex 摆成普通按钮
+        // （自身 static、没有 fixed/absolute 的小盒子）—— 只按"定位"认会再漏一次；
+        // 认 `data-shell-overlay` 这层里的控件就不受定位写法影响。
+        var overlay16 = document.createElement('div');
+        overlay16.setAttribute('data-shell-overlay', '');
+        overlay16.style.cssText = 'position:absolute;inset:0;z-index:20;pointer-events:none;display:flex;align-items:flex-end;justify-content:flex-end;padding:16px;box-sizing:border-box';
+        var flexBtn = document.createElement('button');
+        flexBtn.type = 'button';
+        flexBtn.setAttribute('aria-label', '卡顿采样');
+        flexBtn.style.cssText = 'width:34px;height:34px;padding:0;border:0;border-radius:100px;pointer-events:auto';
+        overlay16.appendChild(flexBtn);
+        document.body.appendChild(overlay16);
+        await sleep(340);
+        var flexOver16 = scope.hook.pillState();
+        check('⑯ shell.overlay 里的普通按钮（static、flex 摆放）：同样认得并抬到它上面（bottom=60/right=16）', flexOver16.rect.bottom === 60 && flexOver16.rect.right === 16, 'bottom=' + flexOver16.rect.bottom + ' right=' + flexOver16.rect.right);
+        overlay16.remove();
+        await sleep(340);
+        var afterOverlay16 = scope.hook.pillState();
+        check('⑯ shell.overlay 按钮移走：回到 20/20', afterOverlay16.rect.right === 20 && afterOverlay16.rect.bottom === 20, afterOverlay16.rect.right + '/' + afterOverlay16.rect.bottom);
+        // 固定探针点（离右下角 26/44/68）够不着、但确实与胶囊重叠的浮层：
+        // 离右边 96–130、离底 20–54，悬在胶囊左半段下面。只靠探针点会漏；按胶囊实际矩形命中才会发现。
+        var missed = document.createElement('button');
+        missed.type = 'button';
+        missed.style.cssText = 'position:fixed;right:96px;bottom:20px;width:34px;height:34px;padding:0;border:0;border-radius:100px';
+        document.body.appendChild(missed);
+        await sleep(340);
+        var guarded16 = scope.hook.pillState();
+        var missedRect = missed.getBoundingClientRect();
+        var guardedPillRect = pill16.getBoundingClientRect();
+        check('⑯ 探针点够不着的浮层：也抬到它上面（离底 20+34+10=64）', guarded16.rect.bottom === 64, 'bottom=' + guarded16.rect.bottom);
+        check('⑯ 探针点够不着的浮层：几何上不重叠', guardedPillRect.bottom <= missedRect.top - 9.5, 'pill.bottom=' + guardedPillRect.bottom.toFixed(1) + ' / btn.top=' + missedRect.top.toFixed(1));
+        missed.remove();
+        await sleep(340);
+        var afterMissed = scope.hook.pillState();
+        check('⑯ 那枚浮层离开后同样回到 20/20', afterMissed.rect.right === 20 && afterMissed.rect.bottom === 20, afterMissed.rect.right + '/' + afterMissed.rect.bottom);
+        // 自由摆放：拖到屏幕中间后，那儿若浮着一枚小控件，就把胶囊抬到它上面（只抬不降，位置仍归用户）
+        var fire16 = function (type, x, y, onWindow) {
+            var event = new MouseEvent(type, { bubbles: true, cancelable: true, view: window, clientX: x, clientY: y, button: 0 });
+            if (onWindow)
+                window.dispatchEvent(event);
+            else
+                pill16.dispatchEvent(event);
+        };
+        var beforeDrag16 = pill16.getBoundingClientRect();
+        var midX16 = Math.round(window.innerWidth / 2);
+        var midY16 = Math.round(window.innerHeight / 2);
+        fire16('mousedown', Math.round(beforeDrag16.left) + 20, Math.round(beforeDrag16.top) + 10, false);
+        fire16('mousemove', midX16, midY16, true);
+        fire16('mousemove', midX16 + 4, midY16 + 2, true);
+        fire16('mouseup', midX16 + 4, midY16 + 2, true);
+        // 真浏览器拖完会补一个 click：要让它把"刚拖过"的标记吃掉，否则后面的用例点胶囊会被当成拖拽尾巴
+        fire16('click', midX16 + 4, midY16 + 2, false);
+        var free16 = scope.hook.pillState();
+        check('⑯ 拖到屏幕中间：进入自由摆放', free16.dock === 'free', free16.dock);
+        var freeRect16 = pill16.getBoundingClientRect();
+        var freeFloat = document.createElement('button');
+        freeFloat.type = 'button';
+        freeFloat.style.cssText = 'position:fixed;left:' + Math.round(freeRect16.left + 12) + 'px;top:' + Math.round(freeRect16.top + 16) + 'px;width:34px;height:34px;padding:0;border:0;border-radius:100px';
+        document.body.appendChild(freeFloat);
+        await sleep(340);
+        var lifted16 = scope.hook.pillState();
+        var freeFloatRect = freeFloat.getBoundingClientRect();
+        var liftedPillRect = pill16.getBoundingClientRect();
+        check('⑯ 自由摆放：压着浮层时也会抬上去', lifted16.dock === 'free' && lifted16.rect.top < free16.rect.top, free16.rect.top + ' → ' + lifted16.rect.top);
+        check('⑯ 自由摆放：抬起后与浮层不重叠', liftedPillRect.bottom <= freeFloatRect.top - 9.5, 'pill.bottom=' + liftedPillRect.bottom.toFixed(1) + ' / 浮层 top=' + freeFloatRect.top.toFixed(1));
+        freeFloat.remove();
+        // 拖回右下角，把后面的用例恢复到干净状态
+        var cornerX16 = Math.round(window.innerWidth - 30);
+        var cornerY16 = Math.round(window.innerHeight - 30);
+        var backRect16 = pill16.getBoundingClientRect();
+        fire16('mousedown', Math.round(backRect16.left) + 20, Math.round(backRect16.top) + 10, false);
+        fire16('mousemove', cornerX16, cornerY16, true);
+        fire16('mousemove', cornerX16 + 4, cornerY16 + 2, true);
+        fire16('mouseup', cornerX16 + 4, cornerY16 + 2, true);
+        fire16('click', cornerX16 + 4, cornerY16 + 2, false);
+        await sleep(420);
+        var backHome16 = scope.hook.pillState();
+        check('⑯ 拖回右下角：重新吸附（anchor，20/20）', backHome16.dock === 'anchor' && backHome16.rect.right === 20 && backHome16.rect.bottom === 20, backHome16.dock + ' ' + backHome16.rect.right + '/' + backHome16.rect.bottom);
+    }
 }

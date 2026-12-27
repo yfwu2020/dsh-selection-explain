@@ -290,6 +290,16 @@ export function apply(ctx) {
     })
   }
 
+  // DSH 0.4 起右下角那枚按钮能沿右侧轨道被拖动（只改自己的 style，不增删节点）：
+  // 松手后补一次重贴，胶囊不会停在旧位置继续压着它。
+  var onAnyPointerUp = null
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    onAnyPointerUp = function () {
+      pillController.schedulePillPlace()
+    }
+    window.addEventListener('pointerup', onAnyPointerUp, true)
+  }
+
   previewController.scheduleBridgeScan()
 
   /**
@@ -1171,6 +1181,10 @@ export function apply(ctx) {
           /* noop */
         }
         previewController.bridgeObserver = null
+      }
+      if (onAnyPointerUp && typeof window !== 'undefined' && window.removeEventListener) {
+        window.removeEventListener('pointerup', onAnyPointerUp, true)
+        onAnyPointerUp = null
       }
       previewController.bridged.forEach(function (url) {
         if (!url) return

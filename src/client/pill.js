@@ -1,5 +1,5 @@
 import { createPillState } from './state.js'
-import { PILL_POS, PILL_BALL_SIZE, PILL_FALLBACK_MAX, PILL_STAR_EASE, PILL_STAR_TIP_END, PILL_STAR_BODY_START, PILL_STAR_SAMPLES, PILL_STAR_POP, PILL_STAR_TWIST, PILL_MORPH_MS, createPreferences, PILL_DRAG_SLOP, PILL_SNAP_RADIUS, PILL_SNAP_MS, PILL_DOCK_GAP, PILL_DOCK_MAX, PILL_DOCK_MIN, PILL_DOCK_ZONE, PILL_DOCK_CACHE_MS, HISTORY } from './constants.js'
+import { PILL_POS, PILL_BALL_SIZE, PILL_HEIGHT, PILL_FALLBACK_MAX, PILL_STAR_EASE, PILL_STAR_TIP_END, PILL_STAR_BODY_START, PILL_STAR_SAMPLES, PILL_STAR_POP, PILL_STAR_TWIST, PILL_MORPH_MS, createPreferences, PILL_DRAG_SLOP, PILL_SNAP_RADIUS, PILL_SNAP_MS, PILL_DOCK_GAP, PILL_DOCK_MAX, PILL_DOCK_MIN, PILL_DOCK_ZONE, PILL_DOCK_CACHE_MS, HISTORY } from './constants.js'
 import { clamp } from './dom.js'
 
 /** pill state and operations; dependencies are supplied as live node/callback accessors. */
@@ -11,6 +11,10 @@ export function createPillController(env) {
   /** 右下角原生浮层（见 dockRects）的探测缓存 —— 重排很频繁，不做重复的几何测量。 */
   var dockCacheAt = 0
   var dockCacheRects = null
+  /** 胶囊矩形底下的浮层探测缓存（见 blockersUnder）：同一块矩形短时间内不重复命中测试。 */
+  var blockerCacheAt = 0
+  var blockerCacheKey = ''
+  var blockerCacheRects = []
 
   /** 胶囊左侧那截"最近一次划的是什么"（太长就截断）。 */
   function pillSnippet() {
@@ -71,12 +75,17 @@ export function createPillController(env) {
    * 右下角还"浮"着哪些原生小控件（视口矩形数组）；没有就是空数组。
    *
    * 为什么需要：DSH 0.3 起，原生 inspector 在右下角钉了一枚 34×34 的仪表按钮
-   * （`position:fixed; right:16px; bottom:16px`，点开是「卡顿采样」）。它不在
-   * dsh-spend 那套契约里 —— 以前只认费用胶囊、量不到就贴 20/20，正好和它叠着。
+   * （点开是「卡顿采样」）。它不在 dsh-spend 那套契约里 —— 以前只认费用胶囊、
+   * 量不到就贴 20/20，正好和它叠着。DSH 0.4 又把它从 `position:fixed` 改成了
+   * 「fixed 的整列轨道里放一枚 absolute 的按钮」（还能沿轨道拖动）—— 只认自身
+   * `position:fixed` 的旧判据当场失效，所以这里改成认「浮着的小盒子」：
+   *   自己或最近的定位祖先（fixed / absolute / sticky）是 12–140px 的小盒子。
+   * 以后它再换定位写法、换个包渲染，只要还是"角落里浮着的一枚小控件"就认得出来。
    *
    * 判据刻意**不写死类名/尺寸**（那是别人包的内部实现，改版就变），只认"行为"：
    *   · 命中右下角那几个探针点（elementsFromPoint，能穿过我们自己那层 pointer-events:none 的图层）；
-   *   · position:fixed；
+   *   · 它是宿主 `shell.overlay`（[data-shell-overlay]）插槽里的小控件，或自己/最近的
+   *     定位祖先是小巧的浮层 —— 定位写法换了也认得出（见 dockWidgetOf）；
    *   · 小巧（PILL_DOCK_MIN–PILL_DOCK_MAX 见方）：抽屉、面板、整层蒙版都不算；
    *   · 右边缘和下边缘都贴着角落（≤ PILL_DOCK_ZONE）；
    *   · 不是我们自己的 DOM，也不是输入框（角落里的 textarea 不是"浮层按钮"）。
@@ -100,19 +109,12 @@ export function createPillController(env) {
         }
         if (!stack) continue
         for (var i = 0; i < stack.length; i += 1) {
-          var node = stack[i]
-          if (!node || node.nodeType !== 1) continue
-          if (isOwnNode(node)) continue
-          var tag = node.tagName
-          if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') continue
-          var rect = node.getBoundingClientRect()
-          if (rect.width < PILL_DOCK_MIN || rect.height < PILL_DOCK_MIN) continue
-          if (rect.width > PILL_DOCK_MAX || rect.height > PILL_DOCK_MAX) continue
-          if (W - rect.right > PILL_DOCK_ZONE || H - rect.bottom > PILL_DOCK_ZONE) continue
-          var style = window.getComputedStyle(node)
-          if (!style || style.position !== 'fixed') continue
-          if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) continue
-          pushDockRect(rects, rect)
+          var box = dockWidgetOf(stack[i])
+          if (!box) continue
+          if (W - box.right > PILL_DOCK_ZONE || H - box.bottom > PILL_DOCK_ZONE) continue
+          pushDockRect(rects, box)
+          // 一条探针只认最上面那枚：下面的页面正文 / 容器不是"浮层"
+          break
         }
       }
     }
@@ -137,6 +139,142 @@ export function createPillController(env) {
     } catch (error) {
       return false
     }
+  }
+
+  /** 元素本身是不是"浮"出来的（fixed / absolute / sticky）；static / relative 属于正常文档流。 */
+  function isFloatingNode(node) {
+    try {
+      var style = window.getComputedStyle(node)
+      if (!style || style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return false
+      return style.position === 'fixed' || style.position === 'absolute' || style.position === 'sticky'
+    } catch (error) {
+      return false
+    }
+  }
+
+  /**
+   * 从命中节点往上找它所属的"浮着的小控件"，返回视口矩形；不是浮层就是 null。
+   *
+   * 关键在"往上找"：DSH 0.4 的 inspector 按钮自身是 `position:absolute`（34×34），
+   * 外面套着一整列 `position:fixed; pointer-events:none` 的轨道（34×整屏高）。
+   * 只看命中节点自身的 position 会漏掉它，只看父节点又会因为轨道太大被 PILL_DOCK_MAX 过滤。
+   * 所以逐级往上：哪一级自己定位了、又是个小盒子，哪一级就是那枚浮层控件。
+   * 输入框不算（角落里的 textarea 是在打字，不是"浮层按钮"）。
+   */
+  function dockWidgetOf(node, seen) {
+    if (!node || node.nodeType !== 1) return null
+    var tag = node.tagName
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return null
+    if (isOwnNode(node)) return null
+    // 宿主自己的浮层插槽 `shell.overlay`（DSH 布局层里带 data-shell-overlay 的那层）：
+    // 里面挂的就是"钉在界面上的浮层控件"（inspector 那枚按钮 0.3/0.4 都在这里）。
+    // 这是比"定位写法"更稳的契约：以后宿主把它改成 flex 摆放的普通按钮（自身 static、
+    // 没有小盒子的定位祖先），照样认得出来 —— 只看它是不是这层里的一个小控件。
+    try {
+      var overlay = node.closest ? node.closest('[data-shell-overlay]') : null
+      var control = overlay && node.closest ? node.closest('button, a[href], [role="button"], [role="link"], [role="menuitem"], [role="tab"], [tabindex]') : null
+      if (overlay && control && overlay.contains(control)) {
+        var controlRect = control.getBoundingClientRect()
+        if (
+          controlRect.width >= PILL_DOCK_MIN &&
+          controlRect.height >= PILL_DOCK_MIN &&
+          controlRect.width <= PILL_DOCK_MAX &&
+          controlRect.height <= PILL_DOCK_MAX
+        ) {
+          return { left: controlRect.left, top: controlRect.top, right: controlRect.right, bottom: controlRect.bottom }
+        }
+      }
+    } catch (error) {
+      /* noop */
+    }
+    var el = node
+    for (var depth = 0; el && el.nodeType === 1 && depth < 12; depth += 1) {
+      if (seen) {
+        if (seen.has(el)) return null
+        seen.add(el)
+      }
+      if (isOwnNode(el)) return null
+      if (el === document.body || el === document.documentElement) return null
+      var rect = el.getBoundingClientRect()
+      if (
+        rect.width >= PILL_DOCK_MIN &&
+        rect.height >= PILL_DOCK_MIN &&
+        rect.width <= PILL_DOCK_MAX &&
+        rect.height <= PILL_DOCK_MAX &&
+        isFloatingNode(el)
+      ) {
+        return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }
+      }
+      el = el.parentElement
+    }
+    return null
+  }
+
+  /**
+   * 胶囊这块矩形下面压着的"别人家浮层"（视口矩形数组）。
+   *
+   * 比 dockRects 的固定探针点更彻底：直接问浏览器"这块地方现在盖着谁"
+   * （elementsFromPoint），不管对方是 fixed、absolute、藏在轨道里，还是以后又换成别的
+   * 结构、挪到别的位置，只要几何上真被胶囊压住就会命中。不写死类名/探针坐标。
+   * 按宽高自动分列分行（间距 ≤ PILL_DOCK_MIN）：浮层控件的最小边也有 PILL_DOCK_MIN，
+   * 采样够密就漏不掉；200px 宽的胶囊约十几列 × 三四行。
+   * 传进来的 rect 可以只有 left/top/right/bottom 四边，宽高从这里自己推。
+   */
+  function blockersUnder(rect) {
+    var out = []
+    if (!rect) return out
+    var left = rect.left
+    var top = rect.top
+    var right = rect.right
+    var bottom = rect.bottom
+    var width = rect.width !== undefined ? rect.width : right - left
+    var height = rect.height !== undefined ? rect.height : bottom - top
+    if (!(width > 0) || !(height > 0)) return out
+    if (typeof document.elementsFromPoint !== 'function') return out
+    var key = [Math.round(left), Math.round(top), Math.round(right), Math.round(bottom)].join(',')
+    var now = Date.now()
+    if (blockerCacheKey === key && blockerCacheAt && now - blockerCacheAt < PILL_DOCK_CACHE_MS) return blockerCacheRects
+    var step = PILL_DOCK_MIN
+    var cols = Math.max(2, Math.ceil(width / step) + 1)
+    var rows = Math.max(2, Math.ceil(height / step) + 1)
+    var padX = Math.min(4, width / 4)
+    var padY = Math.min(4, height / 4)
+    // 同一枚浮层会在很多采样点反复命中：一次探测里把"已经走过的祖先"记下来，
+    // 每个节点最多看一次（否则 10 层栈 × 10 层祖先就白算 100 次）。
+    var seen = typeof Set === 'function' ? new Set() : null
+    for (var c = 0; c < cols; c += 1) {
+      var x = left + padX + (c * (width - padX * 2)) / (cols - 1)
+      for (var r = 0; r < rows; r += 1) {
+        var y = top + padY + (r * (height - padY * 2)) / (rows - 1)
+        var stack = null
+        try {
+          stack = document.elementsFromPoint(x, y)
+        } catch (error) {
+          stack = null
+        }
+        if (!stack) continue
+        for (var i = 0; i < stack.length; i += 1) {
+          var box = dockWidgetOf(stack[i], seen)
+          if (!box) continue
+          // 采样点在圆角外 / 只是擦边：要真的有面积重叠才算
+          if (box.right <= left + 1 || box.left >= right - 1) continue
+          if (box.bottom <= top + 1 || box.top >= bottom - 1) continue
+          pushDockRect(out, box)
+          break
+        }
+      }
+    }
+    blockerCacheAt = now
+    blockerCacheKey = key
+    blockerCacheRects = out
+    return out
+  }
+
+  /** 矩形里最高（top 最小）的那条上边缘；没有就是 0。 */
+  function highestTop(rects) {
+    var top = 0
+    for (var i = 0; i < rects.length; i += 1) if (!top || rects[i].top < top) top = rects[i].top
+    return top
   }
 
   /**
@@ -229,6 +367,30 @@ export function createPillController(env) {
         right = Math.max(8, Math.round(dock.right + inset))
       }
     }
+    // 最后一道保险：按胶囊**真正要占的矩形**再量一次，压着谁就抬到谁上面。
+    // dockRects 的探针点只负责"对齐到角落里那枚浮层"；不重合由实际碰撞兜底 ——
+    // 以后 DSH 再把按钮挪位置 / 换结构 / 加第二枚，探针点没覆盖到也不会叠上。
+    var W = window.innerWidth
+    var H = window.innerHeight
+    var pillW = width > 0 ? width : interaction.pillBall ? PILL_BALL_SIZE : env.pill.offsetWidth || 0
+    var pillH = interaction.pillBall ? PILL_BALL_SIZE : env.pill.offsetHeight || PILL_HEIGHT
+    for (var guard = 0; guard < 6 && pillW > 0 && pillH > 0; guard += 1) {
+      var under = blockersUnder({
+        left: W - right - pillW,
+        right: W - right,
+        top: H - bottom - pillH,
+        bottom: H - bottom,
+      })
+      var blockTop = highestTop(under)
+      if (!blockTop) break
+      var lifted = Math.ceil(H - blockTop + PILL_DOCK_GAP)
+      if (lifted <= bottom) break
+      bottom = lifted
+      if (bottom > H - pillH - 4) {
+        bottom = Math.max(0, H - pillH - 4)
+        break
+      }
+    }
     return { right: right, bottom: bottom, width: width }
   }
 
@@ -292,23 +454,27 @@ export function createPillController(env) {
    * 右边缘为锚：先把右边缘夹进视口，再保证左边缘不出界（展开变宽时右边缘可能被推右一点）。
    * 位置没变就一个像素都不写。
    *
-   * 另外：右下角那枚原生浮层（inspector 球）值得让 —— 横向压在同一角上时把胶囊**抬**上去
-   * （只抬不降：用户放在更高的地方就一个像素都不动，位置仍然归他）。
+   * 另外：不管是 fixed 的旧浮层、fixed 轨道里的 absolute 新按钮，还是别的压住的浮层，
+   * 只要与胶囊的矩形重叠就把它**抬**上去（只抬不降：用户放在更高的地方就一个像素都不动）。
    */
   function clampFreePill() {
     if (!interaction.pillFreeRight) return false
     var w = env.pill.offsetWidth || 0
     var h = env.pill.offsetHeight || 0
-    var right = clamp(interaction.pillFreeRight.right, w + 4, Math.max(w + 4, window.innerWidth - 4))
-    var top = clamp(interaction.pillFreeRight.y - h / 2, 4, Math.max(4, window.innerHeight - h - 4))
+    var W = window.innerWidth
+    var H = window.innerHeight
+    var right = clamp(interaction.pillFreeRight.right, w + 4, Math.max(w + 4, W - 4))
+    var top = clamp(interaction.pillFreeRight.y - h / 2, 4, Math.max(4, H - h - 4))
     var y = top + h / 2
-    var docks = dockRects()
-    for (var i = 0; i < docks.length; i += 1) {
-      var dock = docks[i]
-      // 横向没压在同一角上就不用让（用户可能把胶囊拖到屏幕左边去了）
-      if (right <= dock.left + 4 || right - w >= dock.right - 4) continue
-      var capped = dock.top - PILL_DOCK_GAP - h / 2
-      if (y > capped) y = Math.max(4 + h / 2, capped)
+    for (var guard = 0; guard < 6 && w > 0 && h > 0; guard += 1) {
+      // 注意：pillFreeRight.right 存的是"胶囊右边缘的视口 x 坐标"（不是到右边的距离），
+      // 所以矩形左边 = right - w（applyFreePill 里才换成 CSS right 的边距）。
+      var under = blockersUnder({ left: right - w, right: right, top: y - h / 2, bottom: y + h / 2 })
+      var blockTop = highestTop(under)
+      if (!blockTop) break
+      var capped = blockTop - PILL_DOCK_GAP - h / 2
+      if (y <= capped) break
+      y = Math.max(4 + h / 2, capped)
     }
     if (Math.abs(right - interaction.pillFreeRight.right) < 0.5 && Math.abs(y - interaction.pillFreeRight.y) < 0.5) return false
     interaction.pillFreeRight = { right: right, y: y }
@@ -795,6 +961,7 @@ export function createPillController(env) {
   function schedulePillPlace() {
     // DOM 变了 → 浮层的几何也可能变了：把缓存打掉，下一次重排必须重新量
     dockCacheAt = 0
+    blockerCacheAt = 0
     if (pillPlaceId) return
     pillPlaceId = env.later(function () {
       pillPlaceId = 0
